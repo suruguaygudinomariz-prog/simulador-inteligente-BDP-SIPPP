@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SIPPP — Simulador Inteligente BDP</title>
+  <link rel="icon" href="data:;base64,iVBORw0KGgo=">
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{
+      --bg:#f7fafc; --card:#ffffff; --accent:#0b6e4f; --muted:#6b7280; --danger:#e11d48; --warn:#f59e0b;
+      --radius:12px; font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+    body{background:var(--bg); margin:0; color:#111827}
+    .container{max-width:980px; margin:28px auto; padding:20px}
+    header{display:flex; gap:16px; align-items:center}
+    .logo{width:56px;height:56px;border-radius:10px;background:linear-gradient(135deg,#0b6e4f,#06b6d4);display:flex;align-items:center;justify-content:center;color:white;font-weight:700}
+    h1{margin:0;font-size:20px}
+    p.lead{margin:6px 0 18px;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:18px}
+    .card{background:var(--card);border-radius:var(--radius);box-shadow:0 6px 18px rgba(15,23,42,0.06);padding:16px}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    input[type=number], select{width:100%;padding:10px;border-radius:8px;border:1px solid #e6e9ee;font-size:15px}
+    .row{display:flex;gap:12px}
+    .btn{background:var(--accent);color:white;padding:10px 14px;border-radius:10px;border:none;cursor:pointer}
+    .small{font-size:13px;color:var(--muted)}
+    .result{display:flex;flex-direction:column;gap:8px}
+    .kpi{display:flex;align-items:baseline;gap:10px}
+    .kpi .value{font-weight:700;font-size:18px}
+    .alert{padding:10px;border-radius:8px}
+    .alert.ok{background:#ecfdf5;color:#064e3b}
+    .alert.warn{background:#fffbeb;color:#92400e}
+    .alert.danger{background:#fff1f2;color:#7f1d1d}
+    footer{margin-top:18px;font-size:13px;color:var(--muted)}
+    @media (max-width:900px){.grid{grid-template-columns:1fr;}.card{padding:12px}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">SIPPP</div>
+      <div>
+        <h1>Simulador Inteligente BDP — SIPPP</h1>
+        <p class="lead">Herramienta educativa para estimar cuotas y plan de pago. Diseñada para usuarios rurales y público en general.</p>
+      </div>
+    </header>
+
+    <main class="grid" role="main">
+      <section class="card" aria-label="Entrada de datos">
+        <h2 style="margin-top:0">Datos del crédito</h2>
+        <div style="display:grid;gap:10px">
+          <div>
+            <label for="monto">Monto del préstamo (Bs)</label>
+            <input id="monto" type="number" min="0" step="100" value="10000">
+          </div>
+          <div>
+            <label for="tasa">Tasa de interés anual (%)</label>
+            <input id="tasa" type="number" min="0" step="0.1" value="30">
+          </div>
+          <div>
+            <label for="plazo">Plazo (meses)</label>
+            <select id="plazo">
+              <option value="6">6</option>
+              <option value="12" selected>12</option>
+              <option value="24">24</option>
+              <option value="36">36</option>
+              <option value="48">48</option>
+              <option value="60">60</option>
+            </select>
+          </div>
+          <div>
+            <label for="ingreso">Ingreso mensual del solicitante (Bs)</label>
+            <input id="ingreso" type="number" min="0" step="50" placeholder="Ej: 3000" value="3000">
+            <p class="small">Se usa para evaluar sostenibilidad (porcentaje cuota / ingreso).</p>
+          </div>
+
+          <div style="display:flex;gap:10px;margin-top:8px">
+            <button id="calcular" class="btn">Calcular</button>
+            <button id="limpiar" class="btn" style="background:#64748b">Limpiar</button>
+          </div>
+        </div>
+
+        <hr style="margin:14px 0">
+        <div class="small">Instrucciones: ingresa los valores y presiona <strong>Calcular</strong>. La herramienta mostrará la cuota mensual, un breve resumen y alertas de sostenibilidad.</div>
+      </section>
+
+      <aside class="card" aria-label="Resumen y gráficos">
+        <h3 style="margin-top:0">Resumen</h3>
+        <div id="resumen" class="result">
+          <div class="kpi"><div class="value" id="cuota">Bs 0,00</div><div class="small">Cuota mensual (fija)</div></div>
+          <div class="kpi"><div class="value" id="totalInteres">Bs 0,00</div><div class="small">Interés total</div></div>
+          <div class="kpi"><div class="value" id="totalPago">Bs 0,00</div><div class="small">Total a pagar</div></div>
+          <div class="kpi"><div class="value" id="porcentajeIngreso">0%</div><div class="small">Porcentaje sobre ingreso</div></div>
+
+          <div id="alerta" class="alert ok" style="display:none">OK</div>
+
+          <canvas id="chart" width="300" height="220" aria-label="Gráfico resumen"></canvas>
+        </div>
+        <footer>Resumen visual: proporción entre capital e interés.</footer>
+      </aside>
+    </main>
+  </div>
+
+<script>
+  // Utility: format number as Bolivianos (Bs)
+  function fmt(x){ return 'Bs ' + x.toLocaleString('es-BO', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+
+  function calcularCuota(P, annualRate, n){
+    const i = annualRate/100/12; // monthly rate
+    if(i === 0) return P / n;
+    return (P * i) / (1 - Math.pow(1 + i, -n));
+  }
+
+  // compute totals and summary
+  function calcular(){
+    const P = parseFloat(document.getElementById('monto').value) || 0;
+    const tasa = parseFloat(document.getElementById('tasa').value) || 0;
+    const n = parseInt(document.getElementById('plazo').value) || 1;
+    const ingreso = parseFloat(document.getElementById('ingreso').value) || 0;
+
+    if(P <= 0 || n <=0){ alert('Ingrese monto y plazo válidos'); return; }
+
+    const cuota = calcularCuota(P, tasa, n);
+    const totalPago = cuota * n;
+    const totalInteres = totalPago - P;
+    const porcentajeIngreso = ingreso>0 ? (cuota / ingreso) * 100 : 0;
+
+    // Update UI
+    document.getElementById('cuota').textContent = fmt(cuota);
+    document.getElementById('totalInteres').textContent = fmt(totalInteres);
+    document.getElementById('totalPago').textContent = fmt(totalPago);
+    document.getElementById('porcentajeIngreso').textContent = porcentajeIngreso.toFixed(1) + '%';
+
+    // Alerts logic
+    const alertEl = document.getElementById('alerta');
+    if(ingreso <= 0){
+      alertEl.style.display = 'block'; alertEl.className = 'alert warn'; alertEl.textContent = 'Ingrese un ingreso mensual para evaluar sostenibilidad.';
+    } else if(porcentajeIngreso > 50){
+      alertEl.style.display = 'block'; alertEl.className = 'alert danger'; alertEl.textContent = 'Alerta: la cuota supera el 50% de su ingreso. Riesgo alto de impago.';
+    } else if(porcentajeIngreso > 30){
+      alertEl.style.display = 'block'; alertEl.className = 'alert warn'; alertEl.textContent = 'Advertencia: la cuota representa más del 30% de su ingreso. Analice reducir monto o ampliar plazo.';
+    } else {
+      alertEl.style.display = 'block'; alertEl.className = 'alert ok'; alertEl.textContent = 'La cuota está dentro de un rango sostenible.';
+    }
+
+    // Chart: show proportion principal vs interest total
+    const ctx = document.getElementById('chart').getContext('2d');
+    const data = {
+      labels: ['Capital (total)', 'Interés (total)'],
+      datasets: [{
+        data: [P, totalInteres],
+        backgroundColor: ['#0b6e4f', '#f59e0b']
+      }]
+    };
+
+    if(window._sipppChart) window._sipppChart.destroy();
+    window._sipppChart = new Chart(ctx, {type:'doughnut', data: data, options:{plugins:{legend:{position:'bottom'}}}});
+  }
+
+  document.getElementById('calcular').addEventListener('click', calcular);
+  document.getElementById('limpiar').addEventListener('click', ()=>{
+    document.getElementById('monto').value = '';
+    document.getElementById('tasa').value = '';
+    document.getElementById('plazo').value = '12';
+    document.getElementById('ingreso').value = '';
+    document.getElementById('cuota').textContent = 'Bs 0,00';
+    document.getElementById('totalInteres').textContent = 'Bs 0,00';
+    document.getElementById('totalPago').textContent = 'Bs 0,00';
+    document.getElementById('porcentajeIngreso').textContent = '0%';
+    document.getElementById('alerta').style.display='none';
+    if(window._sipppChart) window._sipppChart.destroy();
+  });
+
+  // Initial example
+  window.addEventListener('load', ()=>{ calcular(); });
+</script>
+</body>
+</html>
